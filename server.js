@@ -153,6 +153,14 @@ function scanSubs(parentDir, parentUrlPath, depth = 0) {
         const found = findFile(fileName, ASSET_EXTENSIONS);
         if (found) { subFiles.speaking = found.url; break; }
       }
+      for (const fileName of [
+        'happy_idle', 'happy_speaking',
+        'sad_idle', 'sad_speaking',
+        'surprised_idle', 'surprised_speaking',
+      ]) {
+        const found = findFile(fileName, ASSET_EXTENSIONS);
+        if (found) subFiles[fileName] = found.url;
+      }
 
       // ── Scan animation/intro with variants ──
       const animVariants = scanVariants(['animation', 'intro'], ASSET_EXTENSIONS);
@@ -197,7 +205,13 @@ function scanSubs(parentDir, parentUrlPath, depth = 0) {
 }
 
 // Scan a model directory for emotes
-const EMOTE_FILE_NAMES = ['animation', 'intro', 'idle', 'speaking', 'outro'];
+const EMOTE_FILE_NAMES = [
+  'animation', 'intro', 'idle', 'speaking',
+  'happy_idle', 'happy_speaking',
+  'sad_idle', 'sad_speaking',
+  'surprised_idle', 'surprised_speaking',
+  'outro',
+];
 
 function scanEmotes(modelDir) {
   const emotesDir = path.join(modelDir, 'emotes');

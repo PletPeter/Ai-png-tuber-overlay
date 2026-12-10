@@ -5,6 +5,7 @@
 
 (() => {
   'use strict';
+  const { selectEmoteAsset } = window.ASEmoteAssets;
 
   // ── Config ──────────────────────────────────────
   const CONFIG = {
@@ -33,6 +34,7 @@
   // ── Emote State ────────────────────────────────
   let emoteState = 'inactive'; // inactive | intro | active | outro
   let activeEmote = null;
+  let activeEmoteIdleUrl = null;
   let subStack = [];             // Stack of active sub-animations (deepest = last)
   let subAnimPlaying = false;  // True while sub one-shot animation is playing
   let emoteGifTimeout = null;
@@ -50,6 +52,14 @@
 
   for (const key of stateKeys) {
     layers[key] = document.getElementById(`layer-${key}`);
+  }
+
+  function loadEmoteIdle(files) {
+    const url = selectEmoteAsset(files, currentExpression, isSpeaking);
+    if (url && url !== activeEmoteIdleUrl) {
+      activeEmoteIdleUrl = url;
+      loadEmoteAsset(url, true);
+    }
   }
 
   const emoteLayer = document.getElementById('layer-emote');
@@ -315,6 +325,7 @@
   function handleEmoteTrigger(emote) {
     if (emoteState !== 'inactive') clearEmote(true); // true = skip deferred layer clear (we're about to load new content)
     activeEmote = emote;
+    activeEmoteIdleUrl = null;
     const files = emote.files || {};
 
     if (emote.emoteType === 1) {
@@ -372,7 +383,12 @@
         // already in browser cache when the intro ends (prevents blank
         // frame flicker on cold cache / first trigger).
         const preloads = [];
-        for (const preloadUrl of [files.idle, files.animation, files.speaking]) {
+        for (const preloadUrl of [
+          files.idle, files.animation, files.speaking,
+          files.happy_idle, files.happy_speaking,
+          files.sad_idle, files.sad_speaking,
+          files.surprised_idle, files.surprised_speaking,
+        ]) {
           if (!preloadUrl) continue;
           const ext = preloadUrl.split('.').pop().toLowerCase();
           if (['webm', 'mp4'].includes(ext)) {
@@ -408,8 +424,7 @@
           if (emoteState !== 'intro') return; // was cancelled
           emoteState = 'active';
           preloads.length = 0; // Release preload references
-          const idleUrl = isSpeaking && files.speaking ? files.speaking : (files.idle || files.animation);
-          if (idleUrl) loadEmoteAsset(idleUrl, true);
+          loadEmoteIdle(files);
           console.log(`[emote] Intro ended, entering idle loop`);
         }, { once: true });
 
@@ -418,8 +433,9 @@
       } else {
         // No intro — go straight to idle loop
         emoteState = 'active';
-        const idleUrl = isSpeaking && files.speaking ? files.speaking : (files.idle || files.animation);
+        const idleUrl = selectEmoteAsset(files, currentExpression, isSpeaking);
         if (idleUrl) {
+          activeEmoteIdleUrl = idleUrl;
           const el = loadEmoteAsset(idleUrl, true);
           const ext = idleUrl.split('.').pop().toLowerCase();
           if (['webm', 'mp4'].includes(ext)) {
@@ -497,6 +513,7 @@
     if (emoteGifTimeout) { clearTimeout(emoteGifTimeout); emoteGifTimeout = null; }
     emoteState = 'inactive';
     activeEmote = null;
+    activeEmoteIdleUrl = null;
     stopAllSounds();
     subStack = [];
     subAnimPlaying = false;
@@ -563,8 +580,7 @@
     // Helper: load the parent's idle animation
     const returnToParentIdle = () => {
       const parentFiles = getParentFiles();
-      const idleUrl = isSpeaking && parentFiles.speaking ? parentFiles.speaking : parentFiles.idle;
-      if (idleUrl) loadEmoteAsset(idleUrl, true);
+      loadEmoteIdle(parentFiles);
       // Restart parent's idle sound if it has one
       startSubIdleAudio(parentFiles.idle_sound || null);
     };
@@ -627,8 +643,7 @@
       if (hasSubIdle) {
         // Push sub onto stack
         subStack.push(sub);
-        const idleUrl = isSpeaking && sub.files.speaking ? sub.files.speaking : sub.files.idle;
-        if (idleUrl) loadEmoteAsset(idleUrl, true);
+        loadEmoteIdle(sub.files || {});
         startSubIdleAudio(sub.files?.idle_sound);
         console.log(`[emote] Entered sub-state: ${sub.name} (stack depth: ${subStack.length})`);
       } else {
@@ -668,6 +683,11 @@
     } else {
       eyesClosedSince = null;
       currentExpression = expr;
+    }
+
+    if (emoteState === 'active' && activeEmote?.emoteType === 2 && !subAnimPlaying) {
+      const currentSub = subStack.length > 0 ? subStack[subStack.length - 1] : null;
+      loadEmoteIdle(currentSub ? (currentSub.files || {}) : (activeEmote.files || {}));
     }
 
     updateDisplay();
@@ -838,10 +858,7 @@
             // Use sub-animation files if a sub is active, otherwise parent emote
             const currentSub = subStack.length > 0 ? subStack[subStack.length - 1] : null;
             const files = currentSub ? (currentSub.files || {}) : (activeEmote.files || {});
-            if (files.speaking && files.idle) {
-              const assetUrl = isSpeaking ? files.speaking : files.idle;
-              loadEmoteAsset(assetUrl, true);
-            }
+            loadEmoteIdle(files);
           }
           updateDisplay();
         } else if (data.type === 'config') {
@@ -883,6 +900,10 @@
             }
           }
           currentStateKey = null; // Force re-evaluation
+          if (emoteState === 'active' && activeEmote?.emoteType === 2 && !subAnimPlaying) {
+            const currentSub = subStack.length > 0 ? subStack[subStack.length - 1] : null;
+            loadEmoteIdle(currentSub ? (currentSub.files || {}) : (activeEmote.files || {}));
+          }
           updateDisplay();
         } else if (data.type === 'emote') {
           if (data.action === 'trigger' && data.emote) {
