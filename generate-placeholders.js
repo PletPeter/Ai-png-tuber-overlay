@@ -2,7 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const assetsDir = path.join(__dirname, 'public', 'assets');
+const assetsDir = path.join(__dirname, 'public', 'assets', 'test');
+fs.mkdirSync(assetsDir, { recursive: true });
 
 {
   function createColorPNG(r, g, b) {
@@ -65,7 +66,10 @@ const assetsDir = path.join(__dirname, 'public', 'assets');
     happy_speaking:    [61, 122, 79],
     sad_idle:          [59, 74, 107],
     sad_speaking:      [74, 94, 133],
+    surprised_idle:    [110, 76, 45],
+    surprised_speaking: [135, 92, 55],
     eyes_closed:       [42, 42, 58],
+    typing:            [92, 77, 104],
   };
 
   for (const [name, [r, g, b]] of Object.entries(states)) {
@@ -78,6 +82,31 @@ const assetsDir = path.join(__dirname, 'public', 'assets');
     }
   }
 
+  const emotePlaceholders = {
+    'emotes/test_hold/idle.png': [75, 58, 112],
+    'emotes/test_hold/speaking.png': [94, 73, 140],
+    'emotes/test_hold/happy_idle.png': [45, 90, 61],
+    'emotes/test_hold/happy_speaking.png': [61, 122, 79],
+    'emotes/test_hold/sad_idle.png': [59, 74, 107],
+    'emotes/test_hold/sad_speaking.png': [74, 94, 133],
+    'emotes/test_hold/surprised_idle.png': [110, 76, 45],
+    'emotes/test_hold/surprised_speaking.png': [135, 92, 55],
+    'emotes/test_hold/subs/test_sub/animation.png': [144, 92, 48],
+    'emotes/test_one_shot/animation.png': [128, 57, 91],
+  };
+
+  for (const [relativePath, color] of Object.entries(emotePlaceholders)) {
+    const filePath = path.join(assetsDir, relativePath);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, createColorPNG(...color));
+      console.log(`Created: ${relativePath}`);
+    } else {
+      console.log(`Exists:  ${relativePath} (skipped)`);
+    }
+  }
+
   console.log('\nPlaceholder assets created! These are tiny 1x1 colored pixels.');
+  console.log('Test emotes include a held emote, expression/speaking variants, a sub-trigger, and a one-shot.');
   console.log('Replace them with your actual assets (GIF/WebM/PNG) when ready.');
 }

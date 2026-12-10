@@ -114,6 +114,8 @@ Only `neutral_idle` is truly required. Everything else is optional — if a stat
 
 **Supported formats:** `.webm` `.mp4` `.webp` `.gif` `.png`
 
+Run `npm run placeholders` to create a `test` character under `public/assets/test`. Select the `test` model in the control panel to use its placeholders, including `test_hold` (speaking and happy/sad/surprised variants, plus a nested `test_sub` trigger) and `test_one_shot`.
+
 ### Emotes
 
 ```
@@ -125,6 +127,12 @@ public/assets/MyCharacter/emotes/
     intro.webm                  ← Plays once on trigger
     idle.webm                   ← Loops while held
     speaking.webm               ← Loops while held + talking
+    happy_idle.webm             ← Optional loop while a happy expression is detected
+    happy_speaking.webm         ← Optional happy loop while talking
+    sad_idle.webm               ← Optional loop while a sad expression is detected
+    sad_speaking.webm           ← Optional sad loop while talking
+    surprised_idle.webm         ← Optional loop while a surprised expression is detected
+    surprised_speaking.webm     ← Optional surprised loop while talking
     outro.webm                  ← Plays on release
     intro_sound.mp3             ← Sound on trigger
     outro_sound.mp3             ← Sound on release
