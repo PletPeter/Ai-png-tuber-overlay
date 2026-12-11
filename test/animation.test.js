@@ -48,6 +48,14 @@ async function post(path, body) {
   });
 }
 
+async function getEmotesForModel(model) {
+  const modelResponse = await post('/api/models/select', { model });
+  assert.equal(modelResponse.status, 200);
+  const emotesResponse = await fetch(`${baseUrl}/api/emotes`);
+  assert.equal(emotesResponse.status, 200);
+  return emotesResponse.json();
+}
+
 async function waitForMessage(ws, predicate, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -260,4 +268,138 @@ test('trigger rejects an unknown emote', async () => {
   const response = await post('/api/emote/trigger', { name: 'does_not_exist' });
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "emote 'does_not_exist' not found" });
+});
+
+test('numbered variants require a base file, including for nested subs and sounds', async () => {
+  const emotes = await getEmotesForModel('test_variant_exceptions');
+  const hold = emotes.find(emote => emote.name === 'second_only_hold');
+
+  assert.ok(hold);
+  assert.equal(hold.files.idle, '/assets/test_variant_exceptions/emotes/second_only_hold/idle.png');
+  for (const name of [
+    'intro', 'intro_variants',
+    'outro', 'outro_variants',
+    'intro_sound', 'intro_sound_variants',
+    'outro_sound', 'outro_sound_variants',
+    'idle_sound', 'idle2', 'speaking2', 'happy_idle2',
+  ]) {
+    assert.equal(hold.files[name], undefined, `${name} should not be discovered`);
+  }
+
+  const sub = hold.subs.find(item => item.name === 'second_only_sub');
+  assert.ok(sub);
+  assert.equal(sub.files.idle, '/assets/test_variant_exceptions/emotes/second_only_hold/subs/second_only_sub/idle.png');
+  assert.equal(sub.files.intro, undefined);
+  assert.equal(sub.files.outro, undefined);
+  assert.equal(sub.files.sound, undefined);
+  assert.equal(sub.files.outro_sound, undefined);
+});
+
+test('emote scanner discovers idle and speaking variants for emotes and subs', async () => {
+  const emotes = await getEmotesForModel('test_variant_exceptions');
+  const emote = emotes.find(item => item.name === 'loop_variants');
+
+  assert.ok(emote);
+  assert.deepEqual(emote.files.idle_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/idle.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/idle2.png',
+  ]);
+  assert.deepEqual(emote.files.speaking_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/speaking.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/speaking2.png',
+  ]);
+  assert.deepEqual(emote.files.happy_idle_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/happy_idle.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/happy_idle2.png',
+  ]);
+  assert.deepEqual(emote.files.happy_speaking_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/happy_speaking.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/happy_speaking2.png',
+  ]);
+
+  const sub = emote.subs.find(item => item.name === 'loop_sub');
+  assert.ok(sub);
+  assert.deepEqual(sub.files.idle_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/subs/loop_sub/idle.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/subs/loop_sub/idle2.png',
+  ]);
+  assert.deepEqual(sub.files.speaking_variants, [
+    '/assets/test_variant_exceptions/emotes/loop_variants/subs/loop_sub/speaking.png',
+    '/assets/test_variant_exceptions/emotes/loop_variants/subs/loop_sub/speaking2.png',
+  ]);
+});
+
+test('top-level one-shot animation does not scan numbered animation variants', async () => {
+  const emotes = await getEmotesForModel('test_variant_exceptions');
+  const oneShot = emotes.find(emote => emote.name === 'one_shot');
+
+  assert.ok(oneShot);
+  assert.equal(oneShot.files.animation, '/assets/test_variant_exceptions/emotes/one_shot/animation.png');
+  assert.equal(oneShot.files.animation_variants, undefined);
+  assert.equal(oneShot.files.animation_sound_variants.length, 2);
+});
+
+test('numbered variants stop at gaps and cap at twenty', async () => {
+  const emotes = await getEmotesForModel('test_variant_exceptions');
+  const contiguous = emotes.find(emote => emote.name === 'contiguous_variants');
+  const limited = emotes.find(emote => emote.name === 'variant_limit');
+
+  assert.ok(contiguous);
+  assert.ok(limited);
+  assert.deepEqual(
+    contiguous.files.intro_variants,
+    [
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/intro.png',
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/intro2.png',
+    ],
+  );
+  assert.deepEqual(
+    contiguous.files.outro_variants,
+    [
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/outro.png',
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/outro2.png',
+    ],
+  );
+  assert.deepEqual(
+    contiguous.files.intro_sound_variants,
+    [
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/intro_sound.mp3',
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/intro_sound2.mp3',
+    ],
+  );
+  assert.deepEqual(
+    contiguous.files.outro_sound_variants,
+    [
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/outro_sound.mp3',
+      '/assets/test_variant_exceptions/emotes/contiguous_variants/outro_sound2.mp3',
+    ],
+  );
+  assert.equal(limited.files.intro_variants.length, 20);
+  assert.ok(!limited.files.intro_variants.some(url => url.endsWith('intro21.png')));
+});
+
+test('regular model states expose numbered variants separately from base assets', async () => {
+  const response = await fetch(`${baseUrl}/api/assets?model=test_state_variants`);
+  assert.equal(response.status, 200);
+  const assets = await response.json();
+
+  assert.equal(assets.neutral_speaking, '/assets/test_state_variants/neutral_speaking.png');
+  assert.deepEqual(assets.neutral_speaking_variants, [
+    '/assets/test_state_variants/neutral_speaking.png',
+    '/assets/test_state_variants/neutral_speaking2.png',
+  ]);
+  assert.deepEqual(assets.neutral_idle_variants, [
+    '/assets/test_state_variants/neutral_idle.png',
+    '/assets/test_state_variants/neutral_idle2.png',
+  ]);
+  assert.deepEqual(assets.happy_speaking_variants, [
+    '/assets/test_state_variants/happy_speaking.png',
+    '/assets/test_state_variants/happy_speaking2.png',
+  ]);
+  assert.equal(assets.eyes_closed, undefined);
+  assert.equal(assets.eyes_closed_variants, undefined);
+
+  const modelsResponse = await fetch(`${baseUrl}/api/models`);
+  const models = await modelsResponse.json();
+  assert.equal(models.models.find(model => model.name === 'test_state_variants').assetCount, 4);
 });

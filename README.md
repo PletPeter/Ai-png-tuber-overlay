@@ -100,6 +100,7 @@ public/assets/
   MyCharacter/
     neutral_idle.webm          ← Default resting state
     neutral_speaking.webm      ← Talking, neutral expression
+    neutral_speaking2.webm     ← Alternate talking loop
     happy_idle.webm            ← Smiling
     happy_speaking.webm        ← Talking while smiling
     sad_idle.webm              ← Frowning
@@ -114,7 +115,9 @@ Only `neutral_idle` is truly required. Everything else is optional — if a stat
 
 **Supported formats:** `.webm` `.mp4` `.webp` `.gif` `.png`
 
-Run `npm run placeholders` to create a `test` character under `public/assets/test`. Select the `test` model in the control panel to use its placeholders, including `test_hold` (speaking and happy/sad/surprised variants, plus a nested `test_sub` trigger) and `test_one_shot`.
+Regular model states support numbered variants such as `neutral_speaking2.webm`. Include the unnumbered base file and use consecutive numbers (up to 20); video variants play to completion before another is selected. State changes remain immediate. Image and GIF variants are selected when the model loads and do not cycle automatically.
+
+Run `npm run placeholders` to create a `test` character under `public/assets/test`. Select the `test` model in the control panel to use its placeholders, including `test_hold` (speaking and happy/sad/surprised variants, plus a nested `test_sub` trigger) and `test_one_shot`. The command also creates `test_variant_exceptions` and `test_state_variants` models for variant testing.
 
 ### Emotes
 
@@ -146,7 +149,7 @@ public/assets/MyCharacter/emotes/
             sound.mp3
 ```
 
-Emotes support **variants** — `intro.webm`, `intro2.webm`, `intro3.webm` play randomly.
+Held-emote intro/outro, sub-animation entry/outro, and idle/speaking loop assets support **variants** — for example, `intro.webm`, `intro2.webm`, `intro3.webm` play randomly. A variant set must include its unnumbered base file and use consecutive numbers (up to 20). While an idle/speaking state remains active, video variants play to completion before another is selected; a change between idle and speaking takes effect immediately, and repeated updates for the same state do not restart its clip. Image and GIF loop variants are selected when entering a state but do not cycle automatically. Top-level one-shot `animation` assets do not support numbered variants. Top-level one-shot `animation_sound` variants are detected but only the base sound is played.
 
 Held sub-animations can be nested inside held emotes. Give a sub folder its own
 `intro.webm`, `idle.webm`, and `outro.webm` files to make it a hold state:

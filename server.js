@@ -62,16 +62,35 @@ function getModelDir(modelName) {
 }
 
 // Scan a directory for state assets
+function scanStateVariants(modelDir, urlPrefix, state, maxVariants = 20) {
+  const findFile = name => {
+    for (const ext of ASSET_EXTENSIONS) {
+      if (fs.existsSync(path.join(modelDir, name + ext))) {
+        return `${urlPrefix}${name}${ext}`;
+      }
+    }
+    return null;
+  };
+
+  const baseUrl = findFile(state);
+  if (!baseUrl) return [];
+
+  const variants = [baseUrl];
+  for (let index = 2; index <= maxVariants; index++) {
+    const url = findFile(`${state}${index}`);
+    if (!url) break;
+    variants.push(url);
+  }
+  return variants;
+}
+
 function scanModelAssets(modelDir, urlPrefix) {
   const assets = {};
   for (const state of STATE_NAMES) {
-    for (const ext of ASSET_EXTENSIONS) {
-      const filePath = path.join(modelDir, state + ext);
-      if (fs.existsSync(filePath)) {
-        assets[state] = `${urlPrefix}${state}${ext}`;
-        break;
-      }
-    }
+    const variants = scanStateVariants(modelDir, urlPrefix, state);
+    if (variants.length === 0) continue;
+    assets[state] = variants[0];
+    if (variants.length > 1) assets[`${state}_variants`] = variants;
   }
   return assets;
 }
@@ -163,6 +182,14 @@ function scanSubs(parentDir, parentUrlPath, depth = 0) {
         if (found) subFiles[fileName] = found.url;
       }
 
+      for (const [assetName, baseNames] of EMOTE_LOOP_VARIANT_BASES) {
+        const variants = scanVariants(baseNames, ASSET_EXTENSIONS);
+        if (variants.length > 1) subFiles[`${assetName}_variants`] = variants;
+        if (!subFiles[assetName] && variants.length > 0) {
+          subFiles[assetName] = variants[0];
+        }
+      }
+
       // ── Scan animation/intro with variants ──
       const animVariants = scanVariants(['animation', 'intro'], ASSET_EXTENSIONS);
       if (animVariants.length > 0) {
@@ -212,6 +239,16 @@ const EMOTE_FILE_NAMES = [
   'sad_idle', 'sad_speaking',
   'surprised_idle', 'surprised_speaking',
   'outro',
+];
+const EMOTE_LOOP_VARIANT_BASES = [
+  ['idle', ['idle']],
+  ['speaking', ['speaking', 'idle_speaking']],
+  ['happy_idle', ['happy_idle']],
+  ['happy_speaking', ['happy_speaking']],
+  ['sad_idle', ['sad_idle']],
+  ['sad_speaking', ['sad_speaking']],
+  ['surprised_idle', ['surprised_idle']],
+  ['surprised_speaking', ['surprised_speaking']],
 ];
 
 function scanEmotes(modelDir) {
@@ -313,6 +350,12 @@ function scanEmotes(modelDir) {
       return variants;
     };
 
+    for (const [assetName, baseNames] of EMOTE_LOOP_VARIANT_BASES) {
+      const variants = scanEmoteVariants(baseNames, ASSET_EXTENSIONS);
+      if (variants.length > 1) files[`${assetName}_variants`] = variants;
+      if (!files[assetName] && variants.length > 0) files[assetName] = variants[0];
+    }
+
     // ── Scan intro variants ──
     const introVariants = scanEmoteVariants(['intro'], ASSET_EXTENSIONS);
     if (introVariants.length > 1) files.intro_variants = introVariants;
@@ -366,8 +409,9 @@ app.get('/api/models', (req, res) => {
 
   // Check for root-level assets (backward compat → "Default" model)
   const rootAssets = scanModelAssets(ASSETS_DIR, '/assets/');
-  if (Object.keys(rootAssets).length > 0) {
-    models.push({ name: 'Default', assetCount: Object.keys(rootAssets).length });
+  const rootAssetCount = Object.keys(rootAssets).filter(name => !name.endsWith('_variants')).length;
+  if (rootAssetCount > 0) {
+    models.push({ name: 'Default', assetCount: rootAssetCount });
   }
 
   // Scan subfolders as named models
@@ -377,8 +421,9 @@ app.get('/api/models', (req, res) => {
       if (entry.isDirectory()) {
         const modelDir = path.join(ASSETS_DIR, entry.name);
         const modelAssets = scanModelAssets(modelDir, `/assets/${encodeURIComponent(entry.name)}/`);
-        if (Object.keys(modelAssets).length > 0) {
-          models.push({ name: entry.name, assetCount: Object.keys(modelAssets).length });
+        const assetCount = Object.keys(modelAssets).filter(name => !name.endsWith('_variants')).length;
+        if (assetCount > 0) {
+          models.push({ name: entry.name, assetCount });
         }
       }
     }

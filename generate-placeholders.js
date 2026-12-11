@@ -109,7 +109,111 @@ fs.mkdirSync(assetsDir, { recursive: true });
     }
   }
 
+  const variantAssetsDir = path.join(__dirname, 'public', 'assets', 'test_variant_exceptions');
+  const variantPlaceholders = {
+    'emotes/second_only_hold/idle.png': [75, 58, 112],
+    'emotes/second_only_hold/intro2.png': [82, 118, 58],
+    'emotes/second_only_hold/outro2.png': [102, 138, 76],
+    'emotes/second_only_hold/idle2.png': [62, 96, 48],
+    'emotes/second_only_hold/speaking2.png': [94, 73, 140],
+    'emotes/second_only_hold/happy_idle2.png': [45, 90, 61],
+    'emotes/second_only_hold/subs/second_only_sub/idle.png': [75, 58, 112],
+    'emotes/second_only_hold/subs/second_only_sub/intro2.png': [82, 118, 58],
+    'emotes/second_only_hold/subs/second_only_sub/outro2.png': [102, 138, 76],
+    'emotes/one_shot/animation.png': [128, 57, 91],
+    'emotes/one_shot/animation2.png': [144, 92, 48],
+    'emotes/loop_variants/idle.png': [75, 58, 112],
+    'emotes/loop_variants/idle2.png': [62, 96, 48],
+    'emotes/loop_variants/speaking.png': [94, 73, 140],
+    'emotes/loop_variants/speaking2.png': [110, 82, 148],
+    'emotes/loop_variants/happy_idle.png': [45, 90, 61],
+    'emotes/loop_variants/happy_idle2.png': [61, 122, 79],
+    'emotes/loop_variants/happy_speaking.png': [74, 140, 92],
+    'emotes/loop_variants/happy_speaking2.png': [88, 158, 108],
+    'emotes/loop_variants/subs/loop_sub/idle.png': [75, 58, 112],
+    'emotes/loop_variants/subs/loop_sub/idle2.png': [62, 96, 48],
+    'emotes/loop_variants/subs/loop_sub/speaking.png': [94, 73, 140],
+    'emotes/loop_variants/subs/loop_sub/speaking2.png': [110, 82, 148],
+    'emotes/contiguous_variants/idle.png': [75, 58, 112],
+    'emotes/contiguous_variants/intro.png': [82, 118, 58],
+    'emotes/contiguous_variants/intro2.png': [94, 73, 140],
+    'emotes/contiguous_variants/intro4.png': [102, 138, 76],
+    'emotes/contiguous_variants/outro.png': [82, 118, 58],
+    'emotes/contiguous_variants/outro2.png': [94, 73, 140],
+    'emotes/contiguous_variants/outro4.png': [102, 138, 76],
+    'emotes/variant_limit/idle.png': [75, 58, 112],
+  };
+
+  for (let variant = 1; variant <= 21; variant++) {
+    const suffix = variant === 1 ? '' : variant;
+    variantPlaceholders[`emotes/variant_limit/intro${suffix}.png`] = [82, 118, 58];
+  }
+
+  for (const [relativePath, color] of Object.entries(variantPlaceholders)) {
+    const filePath = path.join(variantAssetsDir, relativePath);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, createColorPNG(...color));
+      console.log(`Created: test_variant_exceptions/${relativePath}`);
+    } else {
+      console.log(`Exists:  test_variant_exceptions/${relativePath} (skipped)`);
+    }
+  }
+
+  const variantSoundAssets = [
+    'emotes/second_only_hold/intro_sound2.mp3',
+    'emotes/second_only_hold/outro_sound2.mp3',
+    'emotes/second_only_hold/idle_sound2.mp3',
+    'emotes/second_only_hold/subs/second_only_sub/intro_sound2.mp3',
+    'emotes/second_only_hold/subs/second_only_sub/outro_sound2.mp3',
+    'emotes/contiguous_variants/intro_sound.mp3',
+    'emotes/contiguous_variants/intro_sound2.mp3',
+    'emotes/contiguous_variants/intro_sound4.mp3',
+    'emotes/contiguous_variants/outro_sound.mp3',
+    'emotes/contiguous_variants/outro_sound2.mp3',
+    'emotes/contiguous_variants/outro_sound4.mp3',
+    'emotes/one_shot/animation_sound.mp3',
+    'emotes/one_shot/animation_sound2.mp3',
+  ];
+
+  for (const relativePath of variantSoundAssets) {
+    const filePath = path.join(variantAssetsDir, relativePath);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, Buffer.alloc(0));
+      console.log(`Created: test_variant_exceptions/${relativePath}`);
+    } else {
+      console.log(`Exists:  test_variant_exceptions/${relativePath} (skipped)`);
+    }
+  }
+
+  const stateVariantAssetsDir = path.join(__dirname, 'public', 'assets', 'test_state_variants');
+  const stateVariantPlaceholders = {
+    'neutral_idle.png': [59, 59, 92],
+    'neutral_idle2.png': [76, 76, 122],
+    'neutral_speaking.png': [76, 76, 122],
+    'neutral_speaking2.png': [92, 92, 148],
+    'happy_idle.png': [45, 90, 61],
+    'happy_idle2.png': [61, 122, 79],
+    'happy_speaking.png': [61, 122, 79],
+    'happy_speaking2.png': [78, 145, 96],
+    'eyes_closed2.png': [42, 42, 58],
+  };
+
+  for (const [fileName, color] of Object.entries(stateVariantPlaceholders)) {
+    const filePath = path.join(stateVariantAssetsDir, fileName);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, createColorPNG(...color));
+      console.log(`Created: test_state_variants/${fileName}`);
+    } else {
+      console.log(`Exists:  test_state_variants/${fileName} (skipped)`);
+    }
+  }
+
   console.log('\nPlaceholder assets created! These are tiny 1x1 colored pixels.');
   console.log('Test emotes include a held emote, expression/speaking variants, sub-triggers, an inner held sub-animation, and a one-shot.');
+  console.log('The separate test_variant_exceptions model contains numbered-variant test fixtures.');
+  console.log('The test_state_variants model contains numbered regular-state assets.');
   console.log('Replace them with your actual assets (GIF/WebM/PNG) when ready.');
 }

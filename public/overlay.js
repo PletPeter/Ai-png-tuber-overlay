@@ -5,7 +5,11 @@
 
 (() => {
   'use strict';
-  const { selectEmoteAsset } = window.ASEmoteAssets;
+  const {
+    createEmoteVariantPlayback,
+    pickEmoteVariant,
+    selectEmoteAssetVariants,
+  } = window.ASEmoteAssets;
 
   // ── Config ──────────────────────────────────────
   const CONFIG = {
@@ -29,12 +33,19 @@
   let currentStateKey = 'neutral_idle';
   let eyesClosedSince = null;
   let assets = {};
+  let stateAssetPlayers = {};
+  const cachedVideoElements = new Map();
+  const MAX_CACHED_VIDEO_ELEMENTS = 48;
   let ws = null;
 
   // ── Emote State ────────────────────────────────
   let emoteState = 'inactive'; // inactive | intro | active | outro
   let activeEmote = null;
   let activeEmoteIdleUrl = null;
+  let activeEmoteIdleElement = null;
+  let activeEmoteIdlePlaybackId = 0;
+  let emoteAssetLoadId = 0;
+  const activeEmoteIdlePlayback = createEmoteVariantPlayback();
   let subStack = [];             // Stack of active sub-animations (deepest = last)
   let subAnimPlaying = false;  // True while sub one-shot animation is playing
   let subTransitionId = 0;
@@ -56,12 +67,131 @@
     layers[key] = document.getElementById(`layer-${key}`);
   }
 
-  function loadEmoteIdle(files) {
-    const url = selectEmoteAsset(files, currentExpression, isSpeaking);
-    if (url && url !== activeEmoteIdleUrl) {
-      activeEmoteIdleUrl = url;
-      loadEmoteAsset(url, true);
+  function preloadVideo(url) {
+    if (!/\.(webm|mp4)$/i.test(url)) return null;
+
+    let video = cachedVideoElements.get(url);
+    if (!video) {
+      video = createVideoElement(url);
+      video.load();
+      cachedVideoElements.set(url, video);
+      trimVideoCache();
+    } else {
+      cachedVideoElements.delete(url);
+      cachedVideoElements.set(url, video);
     }
+    return video;
+  }
+
+  function createVideoElement(url) {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = url;
+    return video;
+  }
+
+  function trimVideoCache() {
+    while (cachedVideoElements.size > MAX_CACHED_VIDEO_ELEMENTS) {
+      const evictable = [...cachedVideoElements.entries()]
+        .find(([, video]) => !video.isConnected);
+      if (!evictable) return;
+      const [url, video] = evictable;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      cachedVideoElements.delete(url);
+    }
+  }
+
+  function takePreloadedVideo(url) {
+    const video = cachedVideoElements.get(url) || createVideoElement(url);
+    if (cachedVideoElements.has(url)) {
+      cachedVideoElements.delete(url);
+      cachedVideoElements.set(url, video);
+    }
+    video.pause();
+    video.onended = null;
+    video.onloadeddata = null;
+    video.onplaying = null;
+    if (video.readyState > 0 && Number.isFinite(video.duration)) {
+      video.currentTime = 0;
+    }
+    return video;
+  }
+
+  function preloadVideoAssets(urls) {
+    for (const url of new Set(urls)) preloadVideo(url);
+  }
+
+  function getEmoteLoopVariantUrls(files) {
+    return Object.entries(files || {})
+      .filter(([name, value]) => /(?:^|_)(?:idle|speaking)_variants$/.test(name) && Array.isArray(value))
+      .flatMap(([, value]) => value);
+  }
+
+  function preloadEmoteLoopVariants(files) {
+    preloadVideoAssets(getEmoteLoopVariantUrls(files));
+  }
+
+  function loadEmoteIdle(files) {
+    const variants = selectEmoteAssetVariants(files, currentExpression, isSpeaking);
+    if (variants.length === 0) return null;
+
+    const hasActivePlayback = !!activeEmoteIdleElement?.isConnected;
+    const request = activeEmoteIdlePlayback.request(
+      variants,
+      hasActivePlayback
+    );
+    if (request.action === 'keep') {
+      return activeEmoteIdleElement;
+    }
+    return startEmoteIdleVariant(request.variants);
+  }
+
+  function startEmoteIdleVariant(variants) {
+    const url = pickEmoteVariant(variants, activeEmoteIdleUrl);
+    if (!url) return null;
+
+    const isVideo = /\.(webm|mp4)$/i.test(url);
+    const shouldCycle = isVideo && variants.length > 1;
+    activeEmoteIdleUrl = url;
+    const playbackId = ++activeEmoteIdlePlaybackId;
+    const element = loadEmoteAsset(url, isVideo && !shouldCycle, shouldCycle);
+    activeEmoteIdleElement = element;
+
+    if (isVideo) {
+      element.onended = () => {
+        if (activeEmoteIdleElement !== element
+          || activeEmoteIdlePlaybackId !== playbackId
+          || !element.isConnected
+          || emoteState !== 'active'
+          || subAnimPlaying) return;
+        startEmoteIdleVariant(activeEmoteIdlePlayback.current());
+      };
+    }
+
+    const activate = () => {
+      if (activeEmoteIdleElement !== element
+        || activeEmoteIdlePlaybackId !== playbackId
+        || emoteState !== 'active') return;
+      emoteLayer.classList.add('active');
+      updateDisplay();
+    };
+    if (isVideo) {
+      if (element.readyState >= 2) activate();
+      else {
+        element.addEventListener('loadeddata', activate, { once: true });
+        element.addEventListener('playing', activate, { once: true });
+      }
+    } else if (element.complete && element.naturalWidth > 0) {
+      activate();
+    } else {
+      element.addEventListener('load', activate, { once: true });
+    }
+
+    return element;
   }
 
   const emoteLayer = document.getElementById('layer-emote');
@@ -83,36 +213,88 @@
       assets = await res.json();
       currentModel = modelName || 'Default';
       console.log(`[overlay] Assets loaded for model "${currentModel}":`, assets);
+      stateAssetPlayers = {};
 
-      for (const [state, url] of Object.entries(assets)) {
+      for (const state of stateKeys) {
         const layer = layers[state];
-        if (!layer) continue;
-
-        const isVideo = url.endsWith('.webm') || url.endsWith('.mp4');
-        if (isVideo) {
-          const video = document.createElement('video');
-          video.src = url;
-          video.loop = true;
-          video.muted = true;
-          video.playsInline = true;
-          video.autoplay = true;
-          video.preload = 'auto';
-          // Start playing but hidden
-          video.play().catch(() => {});
-          layer.appendChild(video);
-        } else {
-          const img = document.createElement('img');
-          img.src = url;
-          img.loading = 'eager';
-          layer.appendChild(img);
-        }
+        const baseUrl = assets[state];
+        if (!layer || !baseUrl) continue;
+        const variants = assets[`${state}_variants`] || [baseUrl];
+        if (variants.length > 1) preloadVideoAssets(variants);
+        startStateAssetVariant(state, variants);
       }
 
       // Show initial state
+      currentStateKey = null;
       updateDisplay();
     } catch (e) {
       console.warn('[overlay] Failed to load assets:', e);
     }
+  }
+
+  function startStateAssetVariant(state, variants, previousUrl = null) {
+    const layer = layers[state];
+    const url = pickEmoteVariant(variants, previousUrl);
+    if (!layer || !url) return null;
+
+    const isVideo = /\.(webm|mp4)$/i.test(url);
+    const element = isVideo
+      ? (variants.length > 1 ? takePreloadedVideo(url) : createVideoElement(url))
+      : document.createElement('img');
+    element.classList.add('variant-media');
+    const player = { element, url, variants };
+    stateAssetPlayers[state] = player;
+
+    if (isVideo) {
+      element.loop = variants.length === 1;
+      element.muted = true;
+      element.playsInline = true;
+      element.autoplay = layer.classList.contains('active') && currentStateKey === state;
+      element.preload = 'auto';
+      if (variants.length > 1) {
+        element.onended = () => {
+          if (stateAssetPlayers[state] !== player
+            || currentStateKey !== state
+            || !layer.classList.contains('active')) return;
+          startStateAssetVariant(state, variants, url);
+        };
+      }
+
+      const onReady = () => {
+        if (stateAssetPlayers[state] !== player) {
+          element.remove();
+          return;
+        }
+        element.classList.add('variant-media-ready');
+        for (const child of [...layer.children]) {
+          if (child === element) continue;
+          if (child.tagName === 'VIDEO') child.pause();
+          child.remove();
+        }
+      };
+      element.onloadeddata = onReady;
+      element.onplaying = onReady;
+      layer.appendChild(element);
+      if (element.readyState >= 2) onReady();
+      if (element.autoplay) element.play().catch(() => {});
+    } else {
+      element.src = url;
+      element.loading = 'eager';
+      element.addEventListener('load', () => {
+        if (stateAssetPlayers[state]?.element !== element) {
+          element.remove();
+          return;
+        }
+        element.classList.add('variant-media-ready');
+        for (const child of [...layer.children]) {
+          if (child.tagName === 'VIDEO') child.pause();
+          if (child !== element) child.remove();
+        }
+      }, { once: true });
+      layer.appendChild(element);
+    }
+
+    return element;
   }
 
   // Clear all layers (for model switching)
@@ -120,6 +302,7 @@
     for (const layer of Object.values(layers)) {
       if (layer) layer.innerHTML = '';
     }
+    stateAssetPlayers = {};
     // Also clear any active emote
     clearEmote();
     // Reset state so updateDisplay re-activates the right layer
@@ -127,62 +310,63 @@
   }
 
   // ── Emote System ───────────────────────────────
-  function loadEmoteAsset(url, loop = false) {
+  function loadEmoteAsset(url, loop = false, reusePreloadedVideo = false) {
+    const loadId = ++emoteAssetLoadId;
     const oldChildren = [...emoteLayer.children];
     const ext = url.split('.').pop().toLowerCase();
 
-    function removeOld() {
-      oldChildren.forEach(c => c.remove());
-    }
-
-    // Shared styles: position absolutely within the layer so old+new stack
-    // on top of each other (not side-by-side in flex layout)
-    function applyAbsoluteStyles(el) {
-      el.style.position = 'absolute';
-      el.style.bottom = '0';
-      el.style.left = '50%';
-      el.style.transform = 'translateX(-50%)';
-      el.style.height = '100%';
-      el.style.width = 'auto';
-      el.style.maxWidth = 'none';
+    function removeOld(element) {
+      if (loadId !== emoteAssetLoadId) return;
+      element.classList.add('variant-media-ready');
+      oldChildren.forEach(c => {
+        if (c === element) return;
+        if (c.tagName === 'VIDEO') c.pause();
+        c.remove();
+      });
     }
 
     if (['webm', 'mp4'].includes(ext)) {
-      const video = document.createElement('video');
-      video.src = url;
+      const video = reusePreloadedVideo ? takePreloadedVideo(url) : createVideoElement(url);
+      video.classList.add('variant-media');
       video.autoplay = true;
       video.muted = true;
       video.playsInline = true;
       video.loop = loop;
       video.preload = 'auto';
-      applyAbsoluteStyles(video);
 
       // Append new element immediately (stacks on top of old)
       emoteLayer.appendChild(video);
 
       // Remove old content once first frame is ready
-      video.addEventListener('loadeddata', removeOld, { once: true });
+      video.onloadeddata = () => removeOld(video);
+      video.onplaying = () => removeOld(video);
       // Fallback: only remove old if new video has actually loaded.
       // On cold cache the new video may take >150ms to fetch — don't
       // yank the old content out from under it, let loadeddata handle it.
       setTimeout(() => {
-        if (oldChildren[0]?.parentElement && video.readyState >= 2) {
-          removeOld();
+        if (loadId === emoteAssetLoadId
+          && oldChildren[0]?.parentElement
+          && video.readyState >= 2) {
+          removeOld(video);
         }
       }, 150);
 
+      if (video.readyState >= 2) removeOld(video);
       video.play().catch(() => {});
       return video;
     } else {
       const img = document.createElement('img');
+      img.classList.add('variant-media');
       img.src = url;
-      applyAbsoluteStyles(img);
 
       emoteLayer.appendChild(img);
-      img.onload = removeOld;
+      img.addEventListener('load', () => removeOld(img), { once: true });
       setTimeout(() => {
-        if (oldChildren[0]?.parentElement && img.complete && img.naturalWidth > 0) {
-          removeOld();
+        if (loadId === emoteAssetLoadId
+          && oldChildren[0]?.parentElement
+          && img.complete
+          && img.naturalWidth > 0) {
+          removeOld(img);
         }
       }, 150);
 
@@ -328,6 +512,8 @@
     if (emoteState !== 'inactive') clearEmote(true); // true = skip deferred layer clear (we're about to load new content)
     activeEmote = emote;
     activeEmoteIdleUrl = null;
+    activeEmoteIdleElement = null;
+    activeEmoteIdlePlayback.reset();
     const files = emote.files || {};
 
     if (emote.emoteType === 1) {
@@ -358,6 +544,9 @@
 
     } else if (emote.emoteType === 2) {
       // Type 2: intro → idle loop (→ outro on release)
+      const loopVariantUrls = getEmoteLoopVariantUrls(files);
+      const loopVariantUrlSet = new Set(loopVariantUrls);
+      preloadVideoAssets(loopVariantUrls);
 
       // Helper: pick a random variant from array or use fallback
       const pickVar = (variants, fallback) => {
@@ -385,15 +574,16 @@
         // already in browser cache when the intro ends (prevents blank
         // frame flicker on cold cache / first trigger).
         const preloads = [];
-        for (const preloadUrl of [
+        for (const preloadUrl of new Set([
           files.idle, files.animation, files.speaking,
           files.happy_idle, files.happy_speaking,
           files.sad_idle, files.sad_speaking,
           files.surprised_idle, files.surprised_speaking,
-        ]) {
+        ])) {
           if (!preloadUrl) continue;
           const ext = preloadUrl.split('.').pop().toLowerCase();
           if (['webm', 'mp4'].includes(ext)) {
+            if (loopVariantUrlSet.has(preloadUrl)) continue;
             const pv = document.createElement('video');
             pv.preload = 'auto';
             pv.src = preloadUrl;
@@ -435,20 +625,7 @@
       } else {
         // No intro — go straight to idle loop
         emoteState = 'active';
-        const idleUrl = selectEmoteAsset(files, currentExpression, isSpeaking);
-        if (idleUrl) {
-          activeEmoteIdleUrl = idleUrl;
-          const el = loadEmoteAsset(idleUrl, true);
-          const ext = idleUrl.split('.').pop().toLowerCase();
-          if (['webm', 'mp4'].includes(ext)) {
-            el.addEventListener('loadeddata', () => {
-              emoteLayer.classList.add('active');
-              updateDisplay();
-            }, { once: true });
-          } else {
-            el.onload = () => { emoteLayer.classList.add('active'); updateDisplay(); };
-          }
-        }
+        loadEmoteIdle(files);
         console.log(`[emote] Type 2 trigger (no intro): ${emote.name}`);
       }
     }
@@ -530,9 +707,19 @@
     if (emoteGifTimeout) { clearTimeout(emoteGifTimeout); emoteGifTimeout = null; }
     if (subTransitionTimeout) { clearTimeout(subTransitionTimeout); subTransitionTimeout = null; }
     subTransitionId++;
+    emoteAssetLoadId++;
+    activeEmoteIdlePlaybackId++;
+    if (activeEmoteIdleElement?.tagName === 'VIDEO') {
+      activeEmoteIdleElement.pause();
+      activeEmoteIdleElement.onended = null;
+      activeEmoteIdleElement.onloadeddata = null;
+      activeEmoteIdleElement.onplaying = null;
+    }
     emoteState = 'inactive';
     activeEmote = null;
     activeEmoteIdleUrl = null;
+    activeEmoteIdleElement = null;
+    activeEmoteIdlePlayback.reset();
     stopAllSounds();
     subStack = [];
     subAnimPlaying = false;
@@ -672,6 +859,7 @@
     const hasSubIdle = !!(sub.files?.idle);
 
     if (!url && !hasSubIdle) return;
+    preloadEmoteLoopVariants(sub.files);
 
     // Play sound effect
     const introSound = animPick
@@ -812,7 +1000,8 @@
         newLayer.classList.add('transition-swap');
       }
 
-      const video = newLayer.querySelector('video');
+      const stateElement = stateAssetPlayers[newStateKey]?.element;
+      const video = stateElement?.tagName === 'VIDEO' ? stateElement : null;
       if (video) {
         video.play().catch(() => {});
 
@@ -828,8 +1017,9 @@
               layer.classList.remove('active');
               // Pause hidden videos to free CPU (especially for lower-end PCs).
               // They'll be play()'d again when their layer becomes active.
-              const v = layer.querySelector('video');
-              if (v && !v.paused) v.pause();
+              for (const hiddenVideo of layer.querySelectorAll('video')) {
+                if (!hiddenVideo.paused) hiddenVideo.pause();
+              }
             }
           }
         };
