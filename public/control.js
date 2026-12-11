@@ -673,18 +673,15 @@
             btn.classList.add('sub-firing');
             setTimeout(() => btn.classList.remove('sub-firing'), 300);
             try {
-              await fetch('/api/emote/sub', {
+              const response = await fetch('/api/emote/sub', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: apiPath })
               });
-
-              if (isActive) {
-                // Toggle off — truncate path at this depth
-                activeSubPath = activeSubPath.slice(0, depth);
-              } else if (sub.files.idle) {
-                // Activate — set path to this sub (truncate deeper levels)
-                activeSubPath = [...activeSubPath.slice(0, depth), sub.name];
+              if (!response.ok) return;
+              const result = await response.json();
+              if (result.subAction === 'activate' || result.subAction === 'deactivate') {
+                activeSubPath = result.activeSubPath || [];
               }
               updateEmoteButtons();
             } catch (e) { console.warn('[emote] Sub trigger failed:', e); }

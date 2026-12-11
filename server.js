@@ -54,6 +54,7 @@ const SOUND_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.m4a'];
 
 let activeModel = 'Default'; // Current model name
 let activeEmote = null;      // Currently active emote
+let activeSubPaths = [];     // Held sub-animation paths inside the active emote
 
 // Resolve model directory path from model name (with path traversal protection)
 function getModelDir(modelName) {
@@ -438,6 +439,7 @@ app.post('/api/emote/trigger', (req, res) => {
   if (!emote) return res.status(404).json({ error: `emote '${name}' not found` });
 
   activeEmote = emote;
+  activeSubPaths = [];
   console.log(`[emote] Triggered: ${name} (type ${emote.emoteType})`);
   broadcastAll({ type: 'emote', action: 'trigger', name, emote });
   res.json({ success: true, emote });
@@ -446,6 +448,7 @@ app.post('/api/emote/trigger', (req, res) => {
 app.post('/api/emote/release', (req, res) => {
   console.log(`[emote] Released: ${activeEmote ? activeEmote.name : '(none)'}`);
   activeEmote = null;
+  activeSubPaths = [];
   broadcastAll({ type: 'emote', action: 'release' });
   res.json({ success: true });
 });
@@ -468,9 +471,32 @@ app.post('/api/emote/sub', (req, res) => {
     currentSubs = sub.subs || [];
   }
 
-  console.log(`[emote] Sub-animation: ${activeEmote.name} → ${name}`);
-  broadcastAll({ type: 'emote', action: 'sub', sub, parentEmote: activeEmote.name });
-  res.json({ success: true, sub });
+  const fullPath = pathParts.join('/');
+  const isHold = !!sub.files?.idle;
+  let subAction = 'fire';
+
+  if (isHold) {
+    const isActive = activeSubPaths.length >= parts.length
+      && parts.every((part, index) => activeSubPaths[index] === part);
+    if (isActive) {
+      subAction = 'deactivate';
+      activeSubPaths = parts.slice(0, -1);
+    } else {
+      subAction = 'activate';
+      activeSubPaths = parts;
+    }
+  }
+
+  console.log(`[emote] Sub-animation: ${activeEmote.name} → ${fullPath} (${subAction})`);
+  broadcastAll({
+    type: 'emote',
+    action: 'sub',
+    subAction,
+    activeSubPath: activeSubPaths,
+    sub,
+    parentEmote: activeEmote.name,
+  });
+  res.json({ success: true, sub, subAction, activeSubPath: activeSubPaths });
 });
 
 // ── WebSocket connections ───────────────────────────

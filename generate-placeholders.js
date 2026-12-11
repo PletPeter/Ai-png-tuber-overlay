@@ -92,6 +92,9 @@ fs.mkdirSync(assetsDir, { recursive: true });
     'emotes/test_hold/surprised_idle.png': [110, 76, 45],
     'emotes/test_hold/surprised_speaking.png': [135, 92, 55],
     'emotes/test_hold/subs/test_sub/animation.png': [144, 92, 48],
+    'emotes/test_hold/subs/test_inner_hold/intro.png': [82, 118, 58],
+    'emotes/test_hold/subs/test_inner_hold/idle.png': [62, 96, 48],
+    'emotes/test_hold/subs/test_inner_hold/outro.png': [102, 138, 76],
     'emotes/test_one_shot/animation.png': [128, 57, 91],
   };
 
@@ -107,6 +110,6 @@ fs.mkdirSync(assetsDir, { recursive: true });
   }
 
   console.log('\nPlaceholder assets created! These are tiny 1x1 colored pixels.');
-  console.log('Test emotes include a held emote, expression/speaking variants, a sub-trigger, and a one-shot.');
+  console.log('Test emotes include a held emote, expression/speaking variants, sub-triggers, an inner held sub-animation, and a one-shot.');
   console.log('Replace them with your actual assets (GIF/WebM/PNG) when ready.');
 }

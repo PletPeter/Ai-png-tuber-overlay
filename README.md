@@ -148,6 +148,22 @@ public/assets/MyCharacter/emotes/
 
 Emotes support **variants** — `intro.webm`, `intro2.webm`, `intro3.webm` play randomly.
 
+Held sub-animations can be nested inside held emotes. Give a sub folder its own
+`intro.webm`, `idle.webm`, and `outro.webm` files to make it a hold state:
+
+```
+public/assets/MyCharacter/emotes/sword_draw/subs/ignite/
+  intro.webm                    ← Plays when the inner hold is activated
+  idle.webm                     ← Loops while the inner hold remains active
+  speaking.webm                 ← Optional loop while talking
+  outro.webm                    ← Plays when the inner hold is released
+```
+
+Activate an inner hold through `/api/emote/sub` with its nested path (for example,
+`{"name":"ignite"}` or `{"name":"ignite/boost"}`). Triggering the same held sub
+again toggles it off and returns to the parent hold. Releasing the parent emote
+unwinds active sub holds and plays their outros in reverse stack order.
+
 ---
 
 ## Connecting Face Tracking

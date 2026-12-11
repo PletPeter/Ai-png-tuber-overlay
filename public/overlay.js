@@ -37,6 +37,8 @@
   let activeEmoteIdleUrl = null;
   let subStack = [];             // Stack of active sub-animations (deepest = last)
   let subAnimPlaying = false;  // True while sub one-shot animation is playing
+  let subTransitionId = 0;
+  let subTransitionTimeout = null;
   let emoteGifTimeout = null;
 
   // ── DOM refs ────────────────────────────────────
@@ -454,7 +456,13 @@
 
   function handleEmoteRelease() {
     if (emoteState === 'inactive') return;
-    const files = activeEmote?.files || {};
+    const releasingEmote = activeEmote;
+    const files = releasingEmote?.files || {};
+    if (subTransitionTimeout) {
+      clearTimeout(subTransitionTimeout);
+      subTransitionTimeout = null;
+    }
+    subTransitionId++;
 
     // Helper: pick a random variant
     const pickVar = (variants, fallback) => {
@@ -478,7 +486,16 @@
         const outroSnd = pickSndByIdx(outroFiles.outro_sound_variants, outroFiles.outro_sound, outroPick.idx);
         if (outroSnd) playSound(outroSnd);
         const el = loadEmoteAsset(outroPick.url, false);
-        el.addEventListener('ended', onDone, { once: true });
+        const finishOutro = () => {
+          if (emoteState !== 'outro' || activeEmote !== releasingEmote) return;
+          onDone();
+        };
+        const ext = outroPick.url.split('.').pop().toLowerCase();
+        if (['webm', 'mp4'].includes(ext)) {
+          el.addEventListener('ended', finishOutro, { once: true });
+        } else {
+          setTimeout(finishOutro, 2000);
+        }
         return true;
       }
       return false;
@@ -511,6 +528,8 @@
 
   function clearEmote(skipLayerClear = false) {
     if (emoteGifTimeout) { clearTimeout(emoteGifTimeout); emoteGifTimeout = null; }
+    if (subTransitionTimeout) { clearTimeout(subTransitionTimeout); subTransitionTimeout = null; }
+    subTransitionId++;
     emoteState = 'inactive';
     activeEmote = null;
     activeEmoteIdleUrl = null;
@@ -550,7 +569,7 @@
     console.log(`[emote] Cleared, returning to expression tracking`);
   }
 
-  function handleSubAnimation(sub) {
+  function handleSubAnimation(sub, subAction, activeSubPath = []) {
     // Only works during an active Type 2 emote
     if (emoteState !== 'active' || !activeEmote) return;
 
@@ -586,30 +605,61 @@
     };
 
     const activeSub = subStack.length > 0 ? subStack[subStack.length - 1] : null;
+    const shouldDeactivate = subAction === 'deactivate'
+      || ((!subAction || subAction === 'toggle') && activeSub && activeSub.name === sub.name);
 
-    // Toggle: if same sub is on top of stack, pop it (return to parent idle)
-    if (activeSub && activeSub.name === sub.name) {
+    if (subTransitionTimeout) {
+      clearTimeout(subTransitionTimeout);
+      subTransitionTimeout = null;
+    }
+    const transitionId = ++subTransitionId;
+
+    if (shouldDeactivate) {
       stopAllSounds();
       stopSubIdleAudio();
 
-      const outroPick = pickVariant(sub.files?.outro_variants, sub.files?.outro);
-      const outroSound = outroPick
-        ? pickSoundByIdx(sub.files?.outro_sound_variants, sub.files?.outro_sound, outroPick.idx)
-        : sub.files?.outro_sound;
-      if (outroSound) playSound(outroSound);
+      const targetDepth = Array.isArray(activeSubPath)
+        ? activeSubPath.length
+        : Math.max(0, subStack.length - 1);
+      const removedSubs = subStack.splice(targetDepth).reverse();
+      if (removedSubs.length === 0) removedSubs.push(sub);
 
-      subStack.pop(); // Remove from stack
-
-      if (outroPick?.url) {
-        subAnimPlaying = true;
-        const el = loadEmoteAsset(outroPick.url, false);
-        el.addEventListener('ended', () => {
+      const playNextOutro = (index) => {
+        if (transitionId !== subTransitionId) return;
+        if (emoteState !== 'active' || !activeEmote) return;
+        if (index >= removedSubs.length) {
           subAnimPlaying = false;
-          if (emoteState !== 'active' || !activeEmote) return;
           returnToParentIdle();
           console.log(`[emote] Sub outro done, returned to parent idle (stack depth: ${subStack.length})`);
-        }, { once: true });
+          return;
+        }
+
+        const outroSub = removedSubs[index];
+        const outroPick = pickVariant(outroSub.files?.outro_variants, outroSub.files?.outro);
+        const outroSound = outroPick
+          ? pickSoundByIdx(outroSub.files?.outro_sound_variants, outroSub.files?.outro_sound, outroPick.idx)
+          : outroSub.files?.outro_sound;
+        if (outroSound) playSound(outroSound);
+        if (!outroPick?.url) {
+          playNextOutro(index + 1);
+          return;
+        }
+
+        subAnimPlaying = true;
+        const el = loadEmoteAsset(outroPick.url, false);
+        const finishOutro = () => playNextOutro(index + 1);
+        const ext = outroPick.url.split('.').pop().toLowerCase();
+        if (['webm', 'mp4'].includes(ext)) {
+          el.addEventListener('ended', finishOutro, { once: true });
+        } else {
+          subTransitionTimeout = setTimeout(finishOutro, 2000);
+        }
+      };
+
+      if (removedSubs.length > 0) {
+        playNextOutro(0);
       } else {
+        subAnimPlaying = false;
         returnToParentIdle();
       }
       console.log(`[emote] Deactivating sub: ${sub.name} (stack depth: ${subStack.length})`);
@@ -637,12 +687,18 @@
     // Stop current sub's idle sound before transitioning
     stopSubIdleAudio();
 
+    if (hasSubIdle) {
+      const parentPath = Array.isArray(activeSubPath) ? activeSubPath.slice(0, -1) : [];
+      subStack = subStack.slice(0, parentPath.length);
+      subStack.push(sub);
+    }
+
     const enterSubIdle = () => {
+      if (transitionId !== subTransitionId) return;
+      subTransitionTimeout = null;
       subAnimPlaying = false;
       if (emoteState !== 'active' || !activeEmote) return;
       if (hasSubIdle) {
-        // Push sub onto stack
-        subStack.push(sub);
         loadEmoteIdle(sub.files || {});
         startSubIdleAudio(sub.files?.idle_sound);
         console.log(`[emote] Entered sub-state: ${sub.name} (stack depth: ${subStack.length})`);
@@ -660,7 +716,7 @@
       if (['webm', 'mp4'].includes(ext)) {
         el.addEventListener('ended', enterSubIdle, { once: true });
       } else {
-        setTimeout(enterSubIdle, 2000);
+        subTransitionTimeout = setTimeout(enterSubIdle, 2000);
       }
     } else {
       enterSubIdle();
@@ -911,7 +967,7 @@
           } else if (data.action === 'release') {
             handleEmoteRelease();
           } else if (data.action === 'sub' && data.sub) {
-            handleSubAnimation(data.sub);
+            handleSubAnimation(data.sub, data.subAction, data.activeSubPath);
           }
         }
       } catch (e) {
